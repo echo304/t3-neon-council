@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>T3 Neon Council</title>
+  <style>
+    body {
+      width: 320px;
+      margin: 0;
+      padding: 14px;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+      background: #141518;
+      color: #eceef2;
+      font-size: 13px;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    .title {
+      font-weight: 600;
+      font-size: 14px;
+    }
+    .badge {
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .badge.on { background: #163b29; color: #50e389; }
+    .badge.off { background: #3b1c1c; color: #ff7b72; }
+    .card {
+      background: #1e2025;
+      border: 1px solid #2e3138;
+      border-radius: 10px;
+      padding: 10px;
+      margin-bottom: 10px;
+    }
+    .muted { color: #9aa0a6; font-size: 12px; }
+    .task-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 4px 0;
+      border-bottom: 1px solid #2a2d34;
+    }
+    .task-row:last-child { border-bottom: none; }
+    .actions {
+      display: flex;
+      gap: 8px;
+    }
+    button {
+      flex: 1;
+      padding: 7px 10px;
+      border-radius: 8px;
+      border: 1px solid #353942;
+      background: #252830;
+      color: #eceef2;
+      cursor: pointer;
+      font-size: 12px;
+    }
+    button.primary {
+      background: #2575fc;
+      border-color: #2575fc;
+      color: #fff;
+    }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="title">T3 Neon Council</div>
+    <div id="statusBadge" class="badge off">연결 안 됨</div>
+  </div>
+
+  <div id="pauseBanner" class="card" style="display:none; border-color:#f5b942;">
+    <div style="font-weight:600; color:#f5d77f; margin-bottom:4px;">사용자 확인 필요</div>
+    <div id="pauseReason" class="muted"></div>
+  </div>
+
+  <div class="card">
+    <div style="font-weight:600; margin-bottom:6px;">최근 위원회 작업</div>
+    <div id="jobContainer" class="muted">아직 소집된 위원회 작업이 없습니다.</div>
+  </div>
+
+  <div class="actions">
+    <button id="expandBtn">Council 탭 열기</button>
+    <button id="resumeBtn" class="primary" disabled>확인 완료 · 재개</button>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

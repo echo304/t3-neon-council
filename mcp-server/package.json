@@ -1,0 +1,16 @@
+{
+  "name": "t3-neon-council-mcp",
+  "version": "0.1.0",
+  "description": "Zero-dependency local MCP server bridging T3 Code Desktop App to a paced Gemini 4 Neon web-task council running in Chrome.",
+  "type": "module",
+  "bin": {
+    "t3-neon-council": "./src/index.mjs"
+  },
+  "scripts": {
+    "start": "node src/index.mjs",
+    "test": "node test/smoke.test.mjs"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

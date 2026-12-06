@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "T3 Neon Council Worker",
+  "version": "0.1.0",
+  "description": "Runs paced Gemini 4 Neon web-task advisor jobs in a background Chrome tab group for T3 Code Desktop App via local MCP bridge.",
+  "permissions": [
+    "tabs",
+    "tabGroups",
+    "storage",
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://gemini.google.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "T3 Neon Council",
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://gemini.google.com/*"],
+      "js": ["selectors.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
