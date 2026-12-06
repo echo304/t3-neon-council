@@ -71,10 +71,12 @@ function tryDecodeFrame(buffer) {
 }
 
 export class LocalWsBridge extends EventEmitter {
-  constructor({ host = '127.0.0.1', port = 43773 } = {}) {
+  constructor({ host = '127.0.0.1', port = 43773, portRange = 1 } = {}) {
     super();
     this.host = host;
-    this.port = port;
+    this.basePort = port;
+    this.portRange = Math.max(1, portRange);
+    this.port = null;
     this.server = null;
     this.activeSocket = null;
     this.pingTimer = null;
@@ -122,13 +124,28 @@ export class LocalWsBridge extends EventEmitter {
       this._attachSocket(socket);
     });
 
-    await new Promise((resolve, reject) => {
-      this.server.once('error', reject);
-      this.server.listen(this.port, this.host, () => {
-        this.server.off('error', reject);
-        resolve();
-      });
-    });
+    // Several MCP sessions may run at once: take the first free port in the range.
+    for (let offset = 0; ; offset++) {
+      const candidate = this.basePort + offset;
+      try {
+        await new Promise((resolve, reject) => {
+          this.server.once('error', reject);
+          this.server.listen(candidate, this.host, () => {
+            this.server.off('error', reject);
+            resolve();
+          });
+        });
+        this.port = candidate;
+        break;
+      } catch (err) {
+        if (err.code !== 'EADDRINUSE' || offset + 1 >= this.portRange) {
+          this.server = null;
+          const last = this.basePort + this.portRange - 1;
+          err.message = `ports ${this.basePort}-${last} unavailable: ${err.message}`;
+          throw err;
+        }
+      }
+    }
 
     this.pingTimer = setInterval(() => {
       if (this.isConnected) {

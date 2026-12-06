@@ -1,39 +1,54 @@
-const WS_URL = 'ws://127.0.0.1:43773';
+// Each MCP session binds the first free port from this range (see COUNCIL_WS_PORT / COUNCIL_WS_PORT_RANGE).
+const WS_BASE_PORT = 43773;
+const WS_PORT_RANGE = 5;
 const KEEPALIVE_ALARM = 'council_ws_keepalive';
+// Minimum gap between Gemini tasks, even when they come from different sessions.
+const MIN_TASK_GAP_MS = 8000;
 
-let ws = null;
-let reconnectTimer = null;
+const sockets = new Map(); // port -> WebSocket
+const serverStates = new Map(); // port -> latest STATE_SYNC state
+let sweepTimer = null;
 let councilGroupId = null;
-let latestServerState = {
-  extensionConnected: false,
-  pausedForUser: false,
-  pauseReason: null,
-  jobs: []
-};
+let taskChain = Promise.resolve();
+let lastTaskEndedAt = 0;
 
-function updateBadge(connected) {
+function isOpen(socket) {
+  return Boolean(socket && socket.readyState === WebSocket.OPEN);
+}
+
+function anyConnected() {
+  for (const socket of sockets.values()) {
+    if (isOpen(socket)) return true;
+  }
+  return false;
+}
+
+function updateBadge() {
+  const connected = anyConnected();
   chrome.action.setBadgeText({ text: connected ? 'ON' : '' });
   chrome.action.setBadgeBackgroundColor({ color: connected ? '#1a73e8' : '#5f6368' });
 }
 
-function connectWebSocket() {
-  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+function connectPort(port) {
+  const existing = sockets.get(port);
+  if (existing && (existing.readyState === WebSocket.OPEN || existing.readyState === WebSocket.CONNECTING)) {
     return;
   }
 
+  let socket;
   try {
-    ws = new WebSocket(WS_URL);
+    socket = new WebSocket(`ws://127.0.0.1:${port}`);
   } catch {
-    scheduleReconnect();
     return;
   }
+  sockets.set(port, socket);
 
-  ws.onopen = () => {
-    updateBadge(true);
-    sendToServer({ type: 'REQUEST_STATE' });
+  socket.onopen = () => {
+    updateBadge();
+    sendTo(socket, { type: 'REQUEST_STATE' });
   };
 
-  ws.onmessage = async (event) => {
+  socket.onmessage = (event) => {
     let msg;
     try {
       msg = JSON.parse(event.data);
@@ -42,40 +57,77 @@ function connectWebSocket() {
     }
 
     if (msg.type === 'STATE_SYNC' && msg.state) {
-      latestServerState = msg.state;
+      serverStates.set(port, msg.state);
       return;
     }
 
     if (msg.type === 'RUN_ADVISOR_TASK') {
-      await handleRunAdvisorTask(msg);
+      enqueueTask(socket, msg);
     }
   };
 
-  ws.onclose = () => {
-    ws = null;
-    updateBadge(false);
-    scheduleReconnect();
+  socket.onclose = () => {
+    if (sockets.get(port) === socket) {
+      sockets.delete(port);
+      serverStates.delete(port);
+    }
+    updateBadge();
   };
 
-  ws.onerror = () => {
-    if (ws) ws.close();
-  };
+  socket.onerror = () => socket.close();
 }
 
-function scheduleReconnect() {
-  if (reconnectTimer) return;
-  reconnectTimer = setTimeout(() => {
-    reconnectTimer = null;
-    connectWebSocket();
-  }, 4000);
+function connectAll() {
+  for (let i = 0; i < WS_PORT_RANGE; i++) {
+    connectPort(WS_BASE_PORT + i);
+  }
 }
 
-function sendToServer(obj) {
-  if (ws && ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify(obj));
+function startSweep() {
+  connectAll();
+  if (!sweepTimer) {
+    sweepTimer = setInterval(connectAll, 4000);
+  }
+}
+
+function sendTo(socket, obj) {
+  if (isOpen(socket)) {
+    socket.send(JSON.stringify(obj));
     return true;
   }
   return false;
+}
+
+// Gemini runs one task at a time across all sessions.
+function enqueueTask(socket, msg) {
+  taskChain = taskChain.then(async () => {
+    if (!isOpen(socket)) return; // session ended while queued
+    const waitMs = lastTaskEndedAt + MIN_TASK_GAP_MS - Date.now();
+    if (lastTaskEndedAt && waitMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+      if (!isOpen(socket)) return;
+    }
+    sendTo(socket, { type: 'TASK_STARTED', taskId: msg.taskId });
+    try {
+      await handleRunAdvisorTask(socket, msg);
+    } finally {
+      lastTaskEndedAt = Date.now();
+    }
+  }).catch(() => {});
+}
+
+function mergedState() {
+  const states = Array.from(serverStates.values());
+  const paused = states.find((s) => s.pausedForUser);
+  const jobs = states
+    .flatMap((s) => s.jobs || [])
+    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+  return {
+    extensionConnected: anyConnected(),
+    pausedForUser: Boolean(paused),
+    pauseReason: paused?.pauseReason || null,
+    jobs
+  };
 }
 
 async function ensureCouncilTabGroup(tabId) {
@@ -130,7 +182,7 @@ async function focusTabForUser(tabId) {
   }
 }
 
-async function handleRunAdvisorTask(msg) {
+async function handleRunAdvisorTask(socket, msg) {
   const { taskId, advisorName, prompt } = msg;
   let tab;
 
@@ -150,21 +202,21 @@ async function handleRunAdvisorTask(msg) {
     });
 
     if (response?.status === 'COMPLETED') {
-      sendToServer({ type: 'TASK_COMPLETED', taskId, text: response.text });
+      sendTo(socket, { type: 'TASK_COMPLETED', taskId, text: response.text });
     } else if (response?.status === 'NEEDS_USER') {
       await focusTabForUser(tab.id);
-      sendToServer({ type: 'TASK_NEEDS_USER', taskId, reason: response.reason });
+      sendTo(socket, { type: 'TASK_NEEDS_USER', taskId, reason: response.reason });
     } else if (response?.status === 'RATE_LIMITED') {
-      sendToServer({ type: 'TASK_RATE_LIMITED', taskId, reason: response.reason });
+      sendTo(socket, { type: 'TASK_RATE_LIMITED', taskId, reason: response.reason });
     } else {
-      sendToServer({
+      sendTo(socket, {
         type: 'TASK_FAILED',
         taskId,
         error: response?.error || '알 수 없는 콘텐츠 스크립트 오류'
       });
     }
   } catch (err) {
-    sendToServer({
+    sendTo(socket, {
       type: 'TASK_FAILED',
       taskId,
       error: err?.message || String(err)
@@ -176,14 +228,17 @@ async function handleRunAdvisorTask(msg) {
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type === 'GET_POPUP_STATE') {
     sendResponse({
-      connected: Boolean(ws && ws.readyState === WebSocket.OPEN),
-      state: latestServerState
+      connected: anyConnected(),
+      state: mergedState()
     });
     return true;
   }
 
   if (msg?.type === 'RESUME_COUNCIL') {
-    sendToServer({ type: 'RESUME_FROM_POPUP' });
+    // A login wall is Chrome-wide, so resume every session.
+    for (const socket of sockets.values()) {
+      sendTo(socket, { type: 'RESUME_FROM_POPUP' });
+    }
     sendResponse({ ok: true });
     return true;
   }
@@ -203,10 +258,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 chrome.alarms.create(KEEPALIVE_ALARM, { periodInMinutes: 0.4 });
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === KEEPALIVE_ALARM) {
-    connectWebSocket();
+    startSweep();
   }
 });
 
-chrome.runtime.onStartup.addListener(connectWebSocket);
-chrome.runtime.onInstalled.addListener(connectWebSocket);
-connectWebSocket();
+chrome.runtime.onStartup.addListener(startSweep);
+chrome.runtime.onInstalled.addListener(startSweep);
+startSweep();

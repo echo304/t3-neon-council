@@ -214,7 +214,66 @@ async function run() {
   console.log(`PASS: End-to-end MCP + WS + Paced Sequential Queue verified (delay gap: ${gapMs}ms)`);
 }
 
-run().catch((err) => {
-  console.error('FAIL:', err);
-  process.exit(1);
-});
+function spawnServer(env) {
+  const proc = spawn('node', ['src/index.mjs'], {
+    cwd: path.resolve(new URL('..', import.meta.url).pathname),
+    env: { ...process.env, ...env },
+    stdio: ['pipe', 'pipe', 'pipe']
+  });
+  const ready = new Promise((resolve) => {
+    let stderr = '';
+    proc.stderr.on('data', (d) => {
+      stderr += d.toString();
+      const m = stderr.match(/listening on ws:\/\/127\.0\.0\.1:(\d+)/);
+      if (m) resolve({ port: Number(m[1]) });
+    });
+    proc.once('exit', (code) => resolve({ exitCode: code, stderr }));
+  });
+  return { proc, ready };
+}
+
+async function runConcurrentSessions() {
+  const env = { COUNCIL_WS_PORT: '43810', COUNCIL_WS_PORT_RANGE: '2' };
+  const a = spawnServer(env);
+  const b = spawnServer(env);
+  const [ra, rb] = await Promise.all([a.ready, b.ready]);
+  assert.ok(ra.port && rb.port, `Both sessions should bind (got ${JSON.stringify([ra, rb])})`);
+  assert.notEqual(ra.port, rb.port, 'Sessions should bind different ports');
+  assert.deepEqual([ra.port, rb.port].sort(), [43810, 43811]);
+
+  // Each session's bridge serves its own extension connection.
+  const states = await Promise.all(
+    [ra.port, rb.port].map(
+      (port) =>
+        new Promise(async (resolve) => {
+          const client = await connectMockExtension(port, (msg) => {
+            if (msg.type === 'STATE_SYNC') {
+              client.close();
+              resolve(msg.state);
+            }
+          });
+          client.send({ type: 'REQUEST_STATE' });
+        })
+    )
+  );
+  assert.ok(states.every((s) => s.extensionConnected === true));
+
+  // With the whole range taken, a third session fails fast instead of hanging.
+  const c = spawnServer(env);
+  const rc = await c.ready;
+  assert.equal(rc.exitCode, 1, 'Third session should exit when the range is full');
+
+  // Closing stdin ends the session and frees its port.
+  const exited = new Promise((resolve) => a.proc.once('exit', resolve));
+  a.proc.stdin.end();
+  assert.equal(await exited, 0);
+  b.proc.kill('SIGTERM');
+  console.log(`PASS: Concurrent sessions bind separate ports (${ra.port}, ${rb.port})`);
+}
+
+run()
+  .then(runConcurrentSessions)
+  .catch((err) => {
+    console.error('FAIL:', err);
+    process.exit(1);
+  });

@@ -38,7 +38,9 @@ T3 Code 데스크탑 앱이 구동하는 에이전트(Claude Code, Codex 등)에
 }
 ```
 
-> **참고**: 포트나 기본 지연 시간은 `env`의 `COUNCIL_WS_PORT`, `COUNCIL_MIN_DELAY_MS`, `COUNCIL_MAX_DELAY_MS`로 자유롭게 조정할 수 있습니다. (포트를 바꾸면 `chrome-extension/background.js` 상단의 `WS_URL`도 함께 맞춰주세요.)
+> **참고**: 기본 지연 시간은 `env`의 `COUNCIL_MIN_DELAY_MS`, `COUNCIL_MAX_DELAY_MS`로 조정할 수 있습니다.
+>
+> **여러 세션 동시 사용**: 세션마다 MCP 서버가 하나씩 뜨며, 각 서버는 `COUNCIL_WS_PORT`(기본 43773)부터 `COUNCIL_WS_PORT_RANGE`(기본 5)개 범위에서 비어 있는 첫 포트를 사용합니다. 확장은 범위의 모든 포트에 연결하고, 여러 세션의 조언자 작업을 한 번에 하나씩(작업 간 최소 8초 간격) 실행합니다. 포트나 범위를 바꾸면 `chrome-extension/background.js` 상단의 `WS_BASE_PORT`, `WS_PORT_RANGE`도 함께 맞춰주세요.
 
 ---
 

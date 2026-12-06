@@ -231,12 +231,18 @@ export class SwarmDispatcher {
     this._pushStateToExtension();
 
     const response = await new Promise((resolve) => {
-      const timer = setTimeout(() => {
+      const onTimeout = () => {
         this.pendingTasks.delete(task.taskId);
         resolve({ type: 'TASK_FAILED', error: 'Task timed out waiting for Chrome extension response.' });
-      }, this.policy.taskTimeoutMs);
+      };
+      let timer = setTimeout(onTimeout, this.policy.taskTimeoutMs);
 
       this.pendingTasks.set(task.taskId, {
+        // The extension queues tasks from every session; restart the clock once it actually begins ours.
+        restartTimer: () => {
+          clearTimeout(timer);
+          timer = setTimeout(onTimeout, this.policy.taskTimeoutMs);
+        },
         resolve: (msg) => {
           clearTimeout(timer);
           this.pendingTasks.delete(task.taskId);
@@ -311,6 +317,10 @@ export class SwarmDispatcher {
 
     if (msg.taskId && this.pendingTasks.has(msg.taskId)) {
       const pending = this.pendingTasks.get(msg.taskId);
+      if (msg.type === 'TASK_STARTED') {
+        pending.restartTimer();
+        return;
+      }
       pending.resolve(msg);
     }
   }
