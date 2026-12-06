@@ -171,6 +171,8 @@ export function startMcpStdioServer(dispatcher) {
       });
     }
   });
+
+  return rl;
 }
 
 async function handleToolCall(name, args, dispatcher) {

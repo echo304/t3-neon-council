@@ -27,14 +27,19 @@ async function main() {
     process.exit(1);
   }
 
-  startMcpStdioServer(dispatcher);
+  const rl = startMcpStdioServer(dispatcher);
 
+  let shuttingDown = false;
   const shutdown = async () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     await bridge.stop();
     process.exit(0);
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
+  // MCP stdio transport: the client closing stdin means the session is over.
+  rl.on('close', shutdown);
 }
 
 main();
