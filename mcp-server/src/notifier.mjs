@@ -30,6 +30,9 @@ export function formatCouncilReport(job) {
 
   for (const task of job.tasks) {
     lines.push(`## ${task.advisorName} (\`${task.advisorId}\`)`);
+    if (task.advisorFocus) {
+      lines.push(`- **담당 관점**: ${task.advisorFocus.split('\n')[0]}`);
+    }
     lines.push(`- **상태**: ${task.status}`);
     if (task.completedAt) {
       lines.push(`- **완료 시각**: ${task.completedAt}`);

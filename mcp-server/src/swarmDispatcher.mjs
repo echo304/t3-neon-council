@@ -40,10 +40,11 @@ export class SwarmDispatcher {
     filePaths = [],
     includeGitDiff = true,
     advisors: advisorIds,
+    focuses,
     minDelaySec,
     maxDelaySec
   }) {
-    const selectedAdvisors = resolveAdvisors(advisorIds);
+    const selectedAdvisors = resolveAdvisors({ focuses, advisorIds });
     const contextText = await collectWorkspaceContext({
       workspaceRoot,
       filePaths,
@@ -69,6 +70,7 @@ export class SwarmDispatcher {
         advisorId: advisor.id,
         advisorName: advisor.name,
         advisorRole: advisor.role,
+        advisorFocus: advisor.focus,
         prompt: buildAdvisorPrompt(advisor, question, contextText),
         status: 'pending',
         startedAt: null,

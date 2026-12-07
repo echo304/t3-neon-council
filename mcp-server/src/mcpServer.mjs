@@ -1,5 +1,5 @@
 import readline from 'node:readline';
-import { DEFAULT_ADVISORS } from './personas.mjs';
+import { DEFAULT_LENSES, PRESET_ADVISORS, MAX_FOCUSES } from './personas.mjs';
 
 const SERVER_INFO = {
   name: 't3-neon-council',
@@ -31,10 +31,25 @@ const TOOLS = [
           type: 'boolean',
           description: 'git status 및 staged/unstaged diff 포함 여부 (기본값: true)'
         },
+        focuses: {
+          type: 'array',
+          items: { type: 'string' },
+          maxItems: MAX_FOCUSES,
+          description: [
+            '조언자별 담당 관점 (권장, 2~3개). 조언자 1명당 관점 1개가 배정됩니다.',
+            'question의 주제 안에서 서로 겹치지 않는 시각으로 나누세요. 주제를 벗어난 관점(예: 성능 질문에 보안 관점)은 넣지 마세요.',
+            '예) "API가 느리다" → ["핫패스의 알고리즘·자료구조", "DB 쿼리·N+1·네트워크 왕복 등 I/O", "병렬화·캐싱으로 피할 수 있는 작업"]',
+            '지정하면 advisors는 무시됩니다. 둘 다 생략하면 접근 방식별 기본 관점(defects, challenger, minimal_fix)을 씁니다.'
+          ].join(' ')
+        },
         advisors: {
           type: 'array',
-          items: { type: 'string', enum: ['architect', 'security_edge', 'simplifier'] },
-          description: '소집할 조언자 ID 목록 (생략 시 3명 전원 소집)'
+          items: {
+            type: 'string',
+            enum: [...DEFAULT_LENSES, ...PRESET_ADVISORS].map((a) => a.id)
+          },
+          description:
+            '미리 정의된 조언자 ID 목록. 기본 관점: defects, challenger, minimal_fix. 영역 프리셋: architect, security_edge, simplifier (요청이 그 영역일 때만 사용).'
         },
         min_delay_sec: {
           type: 'number',
@@ -76,7 +91,7 @@ const TOOLS = [
   },
   {
     name: 'list_advisors',
-    description: '사용 가능한 조언자 위원회 페르소나 목록과 현재 요청 간격(Pacing) 정책을 확인합니다.',
+    description: '기본 관점·영역 프리셋 조언자 목록과 현재 요청 간격(Pacing) 정책을 확인합니다.',
     inputSchema: {
       type: 'object',
       properties: {}
@@ -185,6 +200,7 @@ async function handleToolCall(name, args, dispatcher) {
         filePaths: args.file_paths || [],
         includeGitDiff: args.include_git_diff !== false,
         advisors: args.advisors,
+        focuses: args.focuses,
         minDelaySec: args.min_delay_sec,
         maxDelaySec: args.max_delay_sec
       });
@@ -203,7 +219,9 @@ async function handleToolCall(name, args, dispatcher) {
 
     case 'list_advisors':
       return {
-        advisors: DEFAULT_ADVISORS.map(({ id, name: advisorName, role }) => ({ id, name: advisorName, role })),
+        defaultLenses: DEFAULT_LENSES.map(({ id, name: advisorName, role }) => ({ id, name: advisorName, role })),
+        presets: PRESET_ADVISORS.map(({ id, name: advisorName, role }) => ({ id, name: advisorName, role })),
+        customFocuses: `summon_council의 focuses로 질문에 맞는 관점을 최대 ${MAX_FOCUSES}개 직접 지정할 수 있습니다.`,
         pacingPolicy: {
           minDelaySeconds: dispatcher.policy.minDelayMs / 1000,
           maxDelaySeconds: dispatcher.policy.maxDelayMs / 1000,

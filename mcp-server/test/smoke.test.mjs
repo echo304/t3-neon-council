@@ -148,7 +148,7 @@ async function run() {
   let extClient;
   extClient = await connectMockExtension(TEST_PORT, (msg) => {
     if (msg.type === 'RUN_ADVISOR_TASK') {
-      dispatchedAt.push({ advisorId: msg.advisorId, ts: Date.now() });
+      dispatchedAt.push({ advisorId: msg.advisorId, prompt: msg.prompt, ts: Date.now() });
       assert.ok(msg.prompt.includes('sample.ts'), 'Expected local file content in advisor prompt');
       setTimeout(() => {
         extClient.send({
@@ -207,6 +207,34 @@ async function run() {
 
   const diskReport = await fs.readFile(path.join(tmpDir, '.council', 'latest.md'), 'utf8');
   assert.ok(diskReport.includes(summonData.jobId));
+
+  // Caller-defined focuses: one advisor per focus, each prompt carries its own focus.
+  const focusesSummon = await rpc(200, 'tools/call', {
+    name: 'summon_council',
+    arguments: {
+      question: '이 add 함수가 느린 이유를 봐줘',
+      workspace_root: tmpDir,
+      file_paths: ['sample.ts'],
+      include_git_diff: false,
+      focuses: ['핫패스 알고리즘', '메모리 할당']
+    }
+  });
+  const focusesData = JSON.parse(focusesSummon.result.content[0].text);
+  assert.deepEqual(focusesData.advisors.map((a) => a.id), ['focus_1', 'focus_2']);
+  for (let i = 0; i < 30; i++) {
+    const statusRes = await rpc(210 + i, 'tools/call', {
+      name: 'get_council_status',
+      arguments: { job_id: focusesData.jobId }
+    });
+    status = JSON.parse(statusRes.result.content[0].text);
+    if (status.status === 'completed') break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.equal(status.status, 'completed', 'Focus job should complete');
+  const focusTasks = dispatchedAt.slice(2);
+  assert.equal(focusTasks.length, 2);
+  assert.ok(focusTasks[0].prompt.includes('핫패스 알고리즘') && !focusTasks[0].prompt.includes('메모리 할당'));
+  assert.ok(focusTasks[1].prompt.includes('메모리 할당'));
 
   extClient.close();
   serverProc.kill('SIGTERM');
