@@ -270,19 +270,19 @@ async function runConcurrentSessions() {
   assert.deepEqual([ra.port, rb.port].sort(), [43810, 43811]);
 
   // Each session's bridge serves its own extension connection.
+  // The server may push STATE_SYNC in the same packet as the handshake, before `client` exists.
   const states = await Promise.all(
-    [ra.port, rb.port].map(
-      (port) =>
-        new Promise(async (resolve) => {
-          const client = await connectMockExtension(port, (msg) => {
-            if (msg.type === 'STATE_SYNC') {
-              client.close();
-              resolve(msg.state);
-            }
-          });
-          client.send({ type: 'REQUEST_STATE' });
-        })
-    )
+    [ra.port, rb.port].map(async (port) => {
+      let gotState;
+      const stateReceived = new Promise((resolve) => (gotState = resolve));
+      const client = await connectMockExtension(port, (msg) => {
+        if (msg.type === 'STATE_SYNC') gotState(msg.state);
+      });
+      client.send({ type: 'REQUEST_STATE' });
+      const state = await stateReceived;
+      client.close();
+      return state;
+    })
   );
   assert.ok(states.every((s) => s.extensionConnected === true));
 

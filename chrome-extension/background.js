@@ -1,6 +1,6 @@
 // Each MCP session binds the first free port from this range (see COUNCIL_WS_PORT / COUNCIL_WS_PORT_RANGE).
 const WS_BASE_PORT = 43773;
-const WS_PORT_RANGE = 5;
+const WS_PORT_RANGE = 10;
 const KEEPALIVE_ALARM = 'council_ws_keepalive';
 // Minimum gap between Gemini tasks, even when they come from different sessions.
 const MIN_TASK_GAP_MS = 8000;

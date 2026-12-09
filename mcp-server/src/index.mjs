@@ -4,7 +4,7 @@ import { SwarmDispatcher } from './swarmDispatcher.mjs';
 import { startMcpStdioServer } from './mcpServer.mjs';
 
 const basePort = Number(process.env.COUNCIL_WS_PORT || 43773);
-const portRange = Number(process.env.COUNCIL_WS_PORT_RANGE || 5);
+const portRange = Number(process.env.COUNCIL_WS_PORT_RANGE || 10);
 const minDelayMs = Number(process.env.COUNCIL_MIN_DELAY_MS || 8000);
 const maxDelayMs = Number(process.env.COUNCIL_MAX_DELAY_MS || 22000);
 
